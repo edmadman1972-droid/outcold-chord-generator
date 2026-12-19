@@ -236,7 +236,7 @@ void DragTile::paint (juce::Graphics& g)
     g.setColour (hot ? juce::Colours::white : cream); g.setFont (font (13));
     g.drawText (text, r.withTrimmedLeft (14).withTrimmedBottom (12), juce::Justification::centred);
     g.setColour (hot ? juce::Colours::white.withAlpha (0.8f) : mut); g.setFont (font (9.5f, false));
-    g.drawText ("drag or click", r.withTrimmedLeft (14).withTrimmedTop (20), juce::Justification::centred);
+    g.drawText (kind.endsWith ("wav") ? "audio" : "MIDI", r.withTrimmedLeft (14).withTrimmedTop (20), juce::Justification::centred);
 }
 void DragTile::mouseDrag (const juce::MouseEvent& ev)
 {
@@ -403,7 +403,7 @@ ChordGenEditor::ChordGenEditor (ChordGenProcessor& p) : AudioProcessorEditor (&p
 
     // ---- export tiles
     const char* tl[][2] = { { "Chords", "chords" }, { "Bass", "bass" }, { "Melody", "melody" }, { "Counter", "counter" },
-                            { "Full loop", "full" }, { "Song", "song" }, { "WAV audio", "wav" } };
+                            { "Full loop", "full" }, { "Song", "song" }, { "Full mix", "wav" }, { "Top line", "topwav" } };
     for (auto& t : tl)
     {
         auto* d = tiles.add (new DragTile (t[0], t[1]));
@@ -495,6 +495,13 @@ ChordGenEditor::ChordGenEditor (ChordGenProcessor& p) : AudioProcessorEditor (&p
     humanS.setSliderStyle (juce::Slider::LinearHorizontal); humanS.setTextBoxStyle (juce::Slider::TextBoxRight, false, 60, 24);
     humanS.setRange (0, 100, 1); humanS.setTextValueSuffix ("%");
     humanS.onValueChange = [this] { proc.engine.human = (float) humanS.getValue() / 100.0f; proc.rebuild(); };
+    pSound.addAndMakeVisible (strumS);
+    strumS.setSliderStyle (juce::Slider::LinearHorizontal); strumS.setTextBoxStyle (juce::Slider::TextBoxRight, false, 60, 24);
+    strumS.setRange (0, 80, 1); strumS.setTextValueSuffix (" ms");
+    strumS.onValueChange = [this] { proc.engine.strum = (int) strumS.getValue(); proc.rebuild(); roll.repaint(); };
+    pSound.addAndMakeVisible (strumDirBox);
+    strumDirBox.addItem ("Down", 1); strumDirBox.addItem ("Up", 2); strumDirBox.addItem ("Alternate", 3);
+    strumDirBox.onChange = [this] { proc.engine.strumDir = strumDirBox.getSelectedId() - 1; changed(); };
 
     // melody page
     pMel.addAndMakeVisible (melT); melT.onClick = [this] { proc.engine.melOn = melT.getToggleState(); changed(); };
@@ -610,6 +617,7 @@ ChordGenEditor::ChordGenEditor (ChordGenProcessor& p) : AudioProcessorEditor (&p
     addLabel (pStyle, "Tempo (preview and MIDI files)");
     addLabel (pSound, "Chord sound");
     addLabel (pSound, "Chord pattern");
+    addLabel (pSound, "Strum (delay between chord notes) and direction");
     addLabel (pSound, "Melody sound");
     addLabel (pSound, "Countermelody sound");
     addLabel (pSound, "Groove");
@@ -660,6 +668,8 @@ ChordGenEditor::ChordGenEditor (ChordGenProcessor& p) : AudioProcessorEditor (&p
     tip (chordSndBox, "The sound of the chords.");
     tip (arpBox, "Play the chords as block chords or as a rolling arpeggio.");
     tip (rateBox, "How fast the arpeggio moves.");
+    tip (strumS, "Rolls each chord like a guitar strum: every note comes in a little after the one before. 0 = all together. Also in the exported MIDI.");
+    tip (strumDirBox, "Down plays low to high, Up plays high to low, Alternate switches each hit like real strumming.");
     tip (melSndBox, "The sound of the melody.");
     tip (ctrSndBox, "The sound of the countermelody.");
     tip (drumsT, "Turn the drums and bass on or off.");
@@ -687,7 +697,8 @@ ChordGenEditor::ChordGenEditor (ChordGenProcessor& p) : AudioProcessorEditor (&p
     for (auto* c : cards) c->setTooltip ("Click to hear this chord and select its bar.");
     const char* tileTips[] = { "Chords of this section as MIDI.", "The bass line as MIDI (follows the kick).", "The melody as MIDI.",
                                "The countermelody as MIDI.", "Chords, bass and melody of this section, with the chords-only intro.",
-                               "The whole arrangement (all sections in order) as MIDI.", "The sound of the plugin rendered to a WAV file." };
+                               "The whole arrangement (all sections in order) as MIDI.", "The sound of the plugin rendered to a WAV file.",
+                               "Just the melody (top line) rendered as audio, starting on bar 1 of this section (or the whole song in Song mode)." };
     for (int i = 0; i < tiles.size(); ++i) tiles[i]->setTooltip (juce::String (tileTips[i]) + " Drag it into Reason, or click to save it.");
 
     status ("Drag a tile into Reason's sequencer, or click it to save the file.");
@@ -787,8 +798,8 @@ void ChordGenEditor::resized()
         cards[i]->setVisible (i < nb);
         cards[i]->setBounds (16 + (i % 4) * (cw + 10), 472 + (i / 4) * 108, cw, nb > 4 ? 100 : 208);
     }
-    int tw = (720 - 6 * 8) / 7;
-    for (int i = 0; i < tiles.size(); ++i) tiles[i]->setBounds (16 + i * (tw + 8), 694, tw, 42);
+    int tw = (720 - 7 * 6) / 8;
+    for (int i = 0; i < tiles.size(); ++i) tiles[i]->setBounds (16 + i * (tw + 6), 694, tw, 42);
     statusL.setBounds (756, 712, 348, 24);
 
     // right column
@@ -820,12 +831,13 @@ void ChordGenEditor::layoutPages()
     // sound
     lab (0); chordSndBox.setBounds (0, 18, W, 30);
     lab (60); arpBox.setBounds (0, 78, 190, 30); rateBox.setBounds (196, 78, W - 196, 30);
-    lab (120); melSndBox.setBounds (0, 138, W, 30);
-    lab (180); ctrSndBox.setBounds (0, 198, W, 30);
-    drumsT.setBounds (0, 240, W, 26);
-    lab (276); grooveBox.setBounds (0, 294, W, 30);
-    slideT.setBounds (0, 334, W, 26);
-    lab (372); humanS.setBounds (-4, 390, W + 8, 28);
+    lab (120); strumS.setBounds (-4, 138, 214, 28); strumDirBox.setBounds (214, 137, W - 214, 30);
+    lab (180); melSndBox.setBounds (0, 198, W, 30);
+    lab (240); ctrSndBox.setBounds (0, 258, W, 30);
+    drumsT.setBounds (0, 300, W, 26);
+    lab (336); grooveBox.setBounds (0, 354, W, 30);
+    slideT.setBounds (0, 394, W, 26);
+    lab (432); humanS.setBounds (-4, 450, W + 8, 28);
     // melody
     melT.setBounds (0, 0, W, 26);
     lab (36); entryBox.setBounds (0, 54, W, 30);
@@ -925,6 +937,9 @@ void ChordGenEditor::refresh()
     slideT.setEnabled (e.st().b808);
     slideT.setButtonText (e.st().b808 ? "808 slides between notes" : "808 slides (trap and drill only)");
     humanS.setValue (e.human * 100.0, juce::dontSendNotification);
+    strumS.setValue (e.strum, juce::dontSendNotification);
+    strumDirBox.setSelectedId (e.strumDir + 1, juce::dontSendNotification);
+    strumS.setEnabled (e.arp == 0); strumDirBox.setEnabled (e.arp == 0);
 
     melT.setToggleState (e.melOn, juce::dontSendNotification);
     entryBox.setSelectedId (e.entry ? 1 : 2, juce::dontSendNotification);
@@ -990,12 +1005,25 @@ juce::File ChordGenEditor::writeExport (const juce::String& kind, bool forDrag)
     auto folder = forDrag ? juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("OutCold Chords") : homeFolder();
     folder.createDirectory();
     juce::File f;
-    if (kind == "wav")
+    if (kind == "wav" || kind == "topwav")
     {
         auto P = e.build();
         int passes = e.songMode ? 1 : (e.melOn && e.entry ? 2 : 1);
+        juce::String name = e.fileName (e.songMode ? "song" : "loop", ".wav");
+        if (kind == "topwav")
+        {
+            // Just the top line: no chords, bass, drums or countermelody
+            P->chordsOn = false; P->drums = false; P->counterOn = false; P->melOn = true; P->human = 0;
+            if (! e.songMode) { P->entry = false; passes = 1; }   // starts on bar 1 of the section
+            name = e.songMode ? e.fileName ("song", ".wav").replace ("-song.wav", "-song-topline.wav") : e.fileName ("topline", ".wav");
+        }
         auto audio = oc::renderPattern (*P, passes, 44100.0, proc.params.getRawParameterValue ("volume")->load());
-        f = folder.getChildFile (e.fileName (e.songMode ? "song" : "loop", ".wav"));
+        if (kind == "topwav")
+        {
+            float peak = audio.getMagnitude (0, audio.getNumSamples());
+            if (peak > 0.0001f) audio.applyGain (0.89f / peak);   // bring the solo melody up to about -1 dB
+        }
+        f = folder.getChildFile (name);
         f.deleteFile();
         juce::WavAudioFormat wav;
         if (auto* w = wav.createWriterFor (new juce::FileOutputStream (f), 44100.0, 2, 24, {}, 0))

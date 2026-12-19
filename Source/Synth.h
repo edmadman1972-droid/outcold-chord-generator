@@ -223,7 +223,7 @@ public:
     {
         const int tot = P.total;
         if (tot <= 0) return;
-        for (long k = (long) std::floor (start) - 2; k <= (long) std::ceil (end); ++k)
+        for (long k = (long) std::floor (start) - 8; k <= (long) std::ceil (end); ++k)
         {
             if (k < 0) continue;
             int ls = (int) (k % tot), ib = ls % 16, loop = (int) (k / tot);
@@ -244,7 +244,7 @@ public:
                 bool intro = P.entry && loop == 0 && e.block == 0;
                 switch (e.part)
                 {
-                    case 0: synth.trigger (chordVT (P.chordSnd), e.note, vel, off, (long) ((double) dur * 0.97)); break;
+                    case 0: if (P.chordsOn) synth.trigger (chordVT (P.chordSnd), e.note, vel, off, (long) ((double) dur * 0.97)); break;
                     case 1: if (P.drums) synth.trigger (P.b808 ? VT::B808 : VT::BTri, e.note, 1.0f, off, dur, P.slide ? e.from : -1); break;
                     case 2: if (P.melOn && ! intro) synth.trigger (leadVT (P.melSnd), e.note, 0.17f * vel, off, (long) ((double) dur * 0.95)); break;
                     case 6: if (P.counterOn && ! intro) synth.trigger (leadVT (P.ctrSnd), e.note, 0.11f * vel, off, (long) ((double) dur * 0.95)); break;

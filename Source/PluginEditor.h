@@ -138,7 +138,8 @@ private:
     // sound page
     juce::ComboBox chordSndBox, arpBox, rateBox, melSndBox, ctrSndBox, grooveBox;
     juce::ToggleButton drumsT { "Drums and bass groove" }, slideT { "808 slides" };
-    juce::Slider humanS;
+    juce::Slider humanS, strumS;
+    juce::ComboBox strumDirBox;
     // melody page
     juce::ToggleButton melT { "Melody on" }, counterT { "Countermelody under the top line" };
     juce::ComboBox entryBox;

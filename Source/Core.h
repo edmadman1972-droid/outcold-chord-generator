@@ -133,7 +133,7 @@ inline juce::String arrangementName (int i)
 }
 
 struct Chord { int r = 0; std::string f = "M", q = "M"; bool lock = false, borrowed = false; };
-struct Note  { int t = 0, d = 1, n = 60, v = 100; };
+struct Note  { int t = 0, d = 1, n = 60, v = 100; float off = 0; }; // off: strum delay in 16th steps
 struct Section { int bars = 4; std::vector<Chord> chords; std::vector<Note> melody, counter; };
 
 // What the audio thread plays. Parts: 0 chord, 1 bass, 2 melody, 3 kick, 4 snare, 5 hat, 6 counter
@@ -142,7 +142,7 @@ struct Pattern
 {
     std::vector<std::vector<Ev>> byStep;
     int total = 64; float swing = 0, human = 0; double bpm = 120;
-    bool b808 = false, melOn = true, entry = true, drums = true, counterOn = false, slide = false;
+    bool b808 = false, melOn = true, entry = true, drums = true, counterOn = false, slide = false, chordsOn = true;
     int chordSnd = 0, melSnd = 0, ctrSnd = 0;
 };
 
@@ -173,6 +173,8 @@ public:
     int arp = 0;       // 0 block, 1 up, 2 down, 3 up-down, 4 random
     int arpRate = 0;   // 0 8ths, 1 16ths
     int melMode = 0;   // 0 phrase, 1 hook
+    int strum = 0;     // ms between chord notes (0 = off)
+    int strumDir = 0;  // 0 down (low to high), 1 up, 2 alternate
     int arr = 1, cur = 0;
     float mood = 0, human = 0.2f;
     std::array<Section, 3> secs;
@@ -623,7 +625,23 @@ public:
         {
             auto v = voice (sec.chords[b]);
             int base = off + (int) b * 16;
-            if (arp == 0) { for (auto& [o, l] : st().rh) for (int n : v) out.push_back ({ base + o, l, n, 90 }); continue; }
+            if (arp == 0)
+            {
+                // Strum: each note lands a little after the one before, like a guitar or a rolled piano chord
+                const float per = (float) strum / 1000.0f * (float) bpm / 60.0f * 4.0f;
+                int hit = 0;
+                for (auto& [o, l] : st().rh)
+                {
+                    bool up = strumDir == 1 || (strumDir == 2 && ((int) b * (int) st().rh.size() + hit) % 2 == 1);
+                    for (size_t i = 0; i < v.size(); ++i)
+                    {
+                        size_t order = up ? v.size() - 1 - i : i;
+                        out.push_back ({ base + o, l, v[i], 90, per * (float) order });
+                    }
+                    ++hit;
+                }
+                continue;
+            }
             std::vector<int> seq = v;
             if (arp == 2) std::reverse (seq.begin(), seq.end());
             if (arp == 3) for (int i = (int) v.size() - 2; i >= 1; --i) seq.push_back (v[(size_t) i]);
@@ -676,7 +694,7 @@ public:
             for (auto& n : ch)
             {
                 float vol = arp ? 0.15f * (float) n.v / 90.0f : 0.2f / std::sqrt ((float) perStep[n.t]);
-                add (n.t, { n.d, n.n, vol, 0, bi });
+                Ev ev { n.d, n.n, vol, 0, bi }; ev.sub = n.off; add (n.t, ev);
             }
             std::vector<Note> bs; bassPart (sec, bs, off);
             for (auto& n : bs) { Ev e { n.d, n.n, 1.0f, 1, bi }; e.from = prevBass != n.n ? prevBass : -1; add (n.t, e); prevBass = n.n; }
@@ -717,7 +735,7 @@ public:
             for (auto& n : ns)
             {
                 double jitter = human * 18.0 * (rng.nextDouble() * 2 - 1);
-                double on = std::max (0.0, n.t * 120.0 + jitter);
+                double on = std::max (0.0, ((double) n.t + n.off) * 120.0 + jitter);
                 int vel = juce::jlimit (1, 127, (int) std::round (n.v * (1.0 + human * 0.2 * (rng.nextDouble() * 2 - 1))));
                 s.addEvent (juce::MidiMessage::noteOn (ch, n.n, (juce::uint8) vel), on);
                 s.addEvent (juce::MidiMessage::noteOff (ch, n.n), std::max (on + 10, (n.t + n.d) * 120.0 - 1));
@@ -793,6 +811,7 @@ public:
         o->setProperty ("voicing", voicing); o->setProperty ("spread", spread); o->setProperty ("arp", arp); o->setProperty ("arpRate", arpRate);
         o->setProperty ("melMode", melMode); o->setProperty ("arr", arr); o->setProperty ("cur", cur);
         o->setProperty ("mood", mood); o->setProperty ("human", human);
+        o->setProperty ("strum", strum); o->setProperty ("strumDir", strumDir);
         juce::Array<juce::var> ss;
         for (auto& sec : secs)
         {
@@ -861,6 +880,7 @@ public:
         voicing = geti ("voicing", 0, 0, 3); spread = geti ("spread", 0, 0, 2); arp = geti ("arp", 0, 0, 4); arpRate = geti ("arpRate", 0, 0, 1);
         melMode = geti ("melMode", 0, 0, 1); arr = geti ("arr", 1, 0, (int) arrangements().size() - 1); cur = geti ("cur", 0, 0, 2);
         mood = v.hasProperty ("mood") ? juce::jlimit (-1.0f, 1.0f, (float) (double) v["mood"]) : 0.0f;
+        strum = geti ("strum", 0, 0, 80); strumDir = geti ("strumDir", 0, 0, 2);
         human = v.hasProperty ("human") ? juce::jlimit (0.0f, 1.0f, (float) (double) v["human"]) : 0.2f;
         secs = ns;
         int keep = cur;

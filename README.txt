@@ -53,8 +53,11 @@ WHAT'S ON SCREEN
   Chord cards click to hear and select a bar, Lock keeps it, Swap replaces it.
               "borrowed" marks a surprise chord from the parallel key.
   Tiles       drag into Reason, or click to save into Music > OutCold Chord Generator:
-              Chords, Bass, Melody, Counter (this section), Full loop (this section,
-              chords first), Song (whole arrangement), WAV audio (rendered sound)
+              MIDI: Chords, Bass, Melody, Counter (this section), Full loop (this
+              section, chords first), Song (whole arrangement)
+              Audio: Full mix (everything you hear, as WAV) and Top line (just the
+              melody as WAV, starting on bar 1 of the section, or the whole song
+              in Song mode; levelled to about -1 dB)
 
 TABS ON THE RIGHT
   Style   OutCold Starter Pack (6 ready-made presets), style, key, 4 or 8 bars,
@@ -62,7 +65,8 @@ TABS ON THE RIGHT
           Borrowed chords, Voicing (smooth, root, 1st or 2nd inversion) and Spread
           (close, open, wide), Tempo
   Sound   chord sound (keys, warm pad, pluck, bell, organ), chord pattern (block or
-          arpeggio up / down / up-down / random, 8ths or 16ths), melody sound and
+          arpeggio up / down / up-down / random, 8ths or 16ths), Strum (0-80 ms
+          between chord notes, Down / Up / Alternate, also in the MIDI), melody sound and
           countermelody sound (bell, keys, pluck, flute, saw lead), drums on/off,
           Groove (3 per style, with hi-hat rolls and triplets), 808 slides,
           Humanize (loosens timing and velocity, also in the exported MIDI)
