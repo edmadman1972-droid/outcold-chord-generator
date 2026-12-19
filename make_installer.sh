@@ -28,7 +28,7 @@ chmod +x pkgscripts/postinstall
 pkgbuild --root pkgroot \
          --scripts pkgscripts \
          --identifier com.outcold.chordgenerator \
-         --version 1.0.0 \
+         --version 1.1.0 \
          --install-location / \
          "dist/$NAME Installer.pkg"
 rm -rf pkgroot pkgscripts
