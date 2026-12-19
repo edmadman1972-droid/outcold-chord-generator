@@ -3,7 +3,6 @@
 
 using namespace ocui;
 
-static juce::Font font (float h, bool bold = true) { return juce::Font (juce::FontOptions (h, bold ? juce::Font::bold : juce::Font::plain)); }
 static juce::String u8 (const char* s) { return juce::String::fromUTF8 (s); }
 
 static juce::File homeFolder()  { return juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("OutCold Chord Generator"); }
@@ -17,8 +16,10 @@ void RollView::paint (juce::Graphics& g)
     auto& e = ed.proc.engine;
     const auto& sec = e.S();
     auto r = getLocalBounds().toFloat();
-    g.setColour (panel); g.fillRoundedRectangle (r, 10);
-    g.setColour (editMode ? acc : line); g.drawRoundedRectangle (r.reduced (0.5f), 10, 1.5f);
+    g.setGradientFill (juce::ColourGradient (panel, 0, 0, bgTop, 0, r.getHeight(), false));
+    g.fillRoundedRectangle (r, 12);
+    if (editMode) glow (g, r.reduced (1), acc, 12);
+    g.setColour (editMode ? acc : line); g.drawRoundedRectangle (r.reduced (0.5f), 12, 1.5f);
     if (sec.chords.empty()) return;
 
     struct N { int t, d, n, k; };
@@ -37,40 +38,77 @@ void RollView::paint (juce::Graphics& g)
         if (editMode) hi = std::max (hi, e.st().melHi + 2);
         lo -= 1; hi += 1;
     }
-    const float W = r.getWidth(), H = r.getHeight();
-    top = 26; rh = (H - top - 6) / (float) (hi - lo + 1); sx = W / (float) tot;
+    const float W = r.getWidth() - gx - 4, H = r.getHeight();
+    top = 28; rh = (H - top - 8) / (float) (hi - lo + 1); sx = W / (float) tot;
     auto y = [&] (int n) { return top + (float) (hi - n) * rh; };
+    auto X = [&] (float st) { return gx + st * sx; };
 
+    // lanes and note names
     for (int n = lo; n <= hi; ++n)
     {
         int pc = n % 12;
-        if (pc == 1 || pc == 3 || pc == 6 || pc == 8 || pc == 10) { g.setColour (bg.withAlpha (0.45f)); g.fillRect (0.0f, y (n), W, rh); }
+        if (pc == 1 || pc == 3 || pc == 6 || pc == 8 || pc == 10) { g.setColour (bgTop.withAlpha (0.5f)); g.fillRect (gx, y (n), W, rh); }
+        if (pc == 0 && rh * 3 > 10)
+        {
+            g.setColour (mut.withAlpha (0.8f)); g.setFont (font (9.5f));
+            g.drawText ("C" + juce::String (n / 12 - 1), juce::Rectangle<float> (4, y (n) - 4, gx - 6, rh + 8), juce::Justification::centredRight);
+            g.setColour (line.withAlpha (0.6f)); g.fillRect (gx, y (n) + rh, W, 1.0f);
+        }
     }
     for (int st = 0; st <= tot; st += editMode ? 1 : 4)
     {
-        float a = st % 16 == 0 ? 1.0f : st % 4 == 0 ? 0.5f : 0.2f;
+        float a = st % 16 == 0 ? 0.9f : st % 4 == 0 ? 0.35f : 0.15f;
         g.setColour (line.withAlpha (a));
-        g.fillRect ((float) st * sx, st % 16 ? top : 0.0f, st % 16 ? 1.0f : 1.5f, H);
+        g.fillRect (X ((float) st), st % 16 ? top : 4.0f, st % 16 ? 1.0f : 1.5f, H - (st % 16 ? top + 4 : 8));
     }
-    g.setFont (font (sx * 16 < 70 ? 11.0f : 13.0f));
+    // chord names per bar
     for (size_t b = 0; b < sec.chords.size(); ++b)
     {
-        g.setColour ((int) b == ed.activeBar ? acc : cream);
-        g.drawText (e.chordName (sec.chords[b]), juce::Rectangle<float> ((float) b * 16 * sx + 6, 4, 16 * sx - 8, 18), juce::Justification::centredLeft);
+        bool on = (int) b == ed.activeBar;
+        auto lr = juce::Rectangle<float> (X ((float) b * 16) + 5, 5, 16 * sx - 10, 18);
+        if (on) { fillGrad (g, lr, acc, accDeep, 6); g.setColour (juce::Colours::white); }
+        else g.setColour (cream);
+        g.setFont (font (sx * 16 < 70 ? 11.0f : 12.5f));
+        g.drawText (juce::String ((int) b + 1) + "  " + e.chordName (sec.chords[b]), lr.reduced (5, 0), juce::Justification::centredLeft);
     }
+    // notes
     for (auto& n : ns)
     {
-        juce::Colour c = n.k == 1 ? acc : n.k == 0 ? ice : n.k == 3 ? cream.withAlpha (0.8f) : mut.withAlpha (0.55f);
-        g.setColour (c);
         float h = std::max (3.0f, rh - 2);
-        g.fillRoundedRectangle ((float) n.t * sx + 1, y (n.n) + 1, std::max (2.0f, (float) n.d * sx - 2), h, std::min (3.0f, h / 2));
+        auto nr = juce::Rectangle<float> (X ((float) n.t) + 1, y (n.n) + 1, std::max (2.0f, (float) n.d * sx - 2), h);
+        float rad = std::min (3.5f, h / 2);
+        switch (n.k)
+        {
+            case 0: fillGrad (g, nr, ice, iceDeep, rad); break;
+            case 1: g.setColour (acc.withAlpha (0.25f)); g.fillRoundedRectangle (nr.expanded (2), rad + 2); fillGrad (g, nr, acc, accDeep, rad); break;
+            case 3: g.setColour (mint.withAlpha (0.85f)); g.fillRoundedRectangle (nr, rad); break;
+            default: g.setColour (lilac.withAlpha (0.55f)); g.fillRoundedRectangle (nr, rad); break;
+        }
+    }
+    // legend
+    {
+        struct L { const char* t; juce::Colour c; bool on; };
+        L items[] = { { "Chords", ice, true }, { "Melody", acc, e.melOn || editMode }, { "Counter", mint, e.counterOn }, { "Bass", lilac, true } };
+        float lx = r.getRight() - 8; g.setFont (font (10.5f));
+        for (int i = 3; i >= 0; --i)
+        {
+            if (! items[i].on) continue;
+            float tw = g.getCurrentFont().getStringWidthFloat (items[i].t);
+            lx -= tw; g.setColour (mut); g.drawText (items[i].t, juce::Rectangle<float> (lx, H - 18, tw, 14), juce::Justification::centredLeft);
+            lx -= 12; g.setColour (items[i].c); g.fillRoundedRectangle (lx, H - 14, 8, 6, 3); lx -= 12;
+        }
     }
     int ph = ed.playingStepInSection();
-    if (ph >= 0) { g.setColour (acc); g.fillRect ((float) ph * sx, 0.0f, 2.0f, H); }
+    if (ph >= 0)
+    {
+        float px = X ((float) ph);
+        g.setColour (acc.withAlpha (0.18f)); g.fillRect (px - 4, 0.0f, 10.0f, H);
+        g.setColour (acc); g.fillRect (px, 0.0f, 2.0f, H);
+    }
     if (editMode)
     {
         g.setColour (acc); g.setFont (font (11));
-        g.drawText ("EDITING MELODY: click to add, drag to move or lengthen, click a note to delete", r.reduced (8, 4), juce::Justification::bottomRight);
+        g.drawText ("EDITING: click to add a note, drag to move or lengthen, click a note to delete", juce::Rectangle<float> (gx + 6, H - 18, W * 0.62f, 14), juce::Justification::centredLeft);
     }
 }
 
@@ -130,31 +168,75 @@ ChordCard::ChordCard()
 }
 void ChordCard::paint (juce::Graphics& g)
 {
-    auto r = getLocalBounds().toFloat().reduced (1);
-    g.setColour (locked ? panel : bg); g.fillRoundedRectangle (r, 9);
-    g.setColour (active ? acc : selected ? ice : line); g.drawRoundedRectangle (r, 9, selected || active ? 2.0f : 1.5f);
-    g.setColour (cream); g.setFont (font (21));
-    g.drawText (name, 10, 4, getWidth() - 20, 28, juce::Justification::centredLeft);
-    g.setColour (mut); g.setFont (font (11.5f, false));
-    g.drawText (sub, 10, 31, getWidth() - 20, 16, juce::Justification::centredLeft);
+    auto r = getLocalBounds().toFloat().reduced (2);
+    if (active) glow (g, r, acc, 10); else if (selected) glow (g, r, ice, 10);
+    g.setGradientFill (juce::ColourGradient (locked ? panelHi : panel, 0, 0, bgTop, 0, r.getBottom(), false));
+    g.fillRoundedRectangle (r, 10);
+    g.setColour (active ? acc : selected ? ice : line); g.drawRoundedRectangle (r, 10, selected || active ? 2.0f : 1.0f);
+    g.setColour (cream); g.setFont (font (getHeight() > 150 ? 24.0f : 20.0f));
+    g.drawText (name, 11, 4, getWidth() - 40, 26, juce::Justification::centredLeft);
+    if (locked)
+    {
+        // small padlock
+        auto lr = juce::Rectangle<float> ((float) getWidth() - 24, 10, 11, 8);
+        g.setColour (acc); g.fillRoundedRectangle (lr.translated (0, 4), 2);
+        juce::Path arc; arc.addCentredArc (lr.getCentreX(), lr.getY() + 3, 3.5f, 4.0f, 0, -1.57f, 1.57f, true);
+        g.strokePath (arc, juce::PathStrokeType (1.6f));
+    }
+    g.setColour (mut); g.setFont (font (11, false));
+    g.drawText (sub, 11, 28, getWidth() - 20, 14, juce::Justification::centredLeft);
+    // mini keyboard showing the chord's notes
+    if (! notes.empty())
+    {
+        int start = (notes.front() / 12) * 12, span = 24;
+        while (notes.back() >= start + span) span += 12;
+        int whites = 0; for (int n = start; n < start + span; ++n) { int p = n % 12; if (! (p == 1 || p == 3 || p == 6 || p == 8 || p == 10)) ++whites; }
+        float space = (float) getHeight() - 45 - 40, kh = juce::jmin (52.0f, space > 40 ? space : 16.0f);
+        auto kr = juce::Rectangle<float> (10, 45 + (space > 40 ? (space - kh) * 0.5f : 0.0f), (float) getWidth() - 20, kh);
+        float ww = kr.getWidth() / (float) whites;
+        auto has = [&] (int n) { return std::find (notes.begin(), notes.end(), n) != notes.end(); };
+        int wi = 0;
+        for (int n = start; n < start + span; ++n)
+        {
+            int p = n % 12; if (p == 1 || p == 3 || p == 6 || p == 8 || p == 10) continue;
+            auto k = juce::Rectangle<float> (kr.getX() + (float) wi * ww, kr.getY(), ww - 1, kr.getHeight());
+            g.setColour (has (n) ? ice : cream.withAlpha (0.85f)); g.fillRoundedRectangle (k, 1.5f);
+            ++wi;
+        }
+        wi = 0;
+        for (int n = start; n < start + span; ++n)
+        {
+            int p = n % 12;
+            if (! (p == 1 || p == 3 || p == 6 || p == 8 || p == 10)) { ++wi; continue; }
+            auto k = juce::Rectangle<float> (kr.getX() + (float) wi * ww - ww * 0.3f, kr.getY(), ww * 0.6f, kr.getHeight() * 0.6f);
+            g.setColour (has (n) ? iceDeep : bgTop); g.fillRoundedRectangle (k, 1.0f);
+        }
+    }
 }
 void ChordCard::resized()
 {
-    auto r = getLocalBounds().reduced (5).removeFromBottom (30);
+    auto r = getLocalBounds().reduced (7).removeFromBottom (26);
     lockB.setBounds (r.removeFromLeft (r.getWidth() / 2).reduced (2, 0));
     swapB.setBounds (r.reduced (2, 0));
 }
-void ChordCard::mouseDown (const juce::MouseEvent& ev) { if (ev.y < getHeight() - 36 && onAudition) onAudition(); }
+void ChordCard::mouseDown (const juce::MouseEvent& ev) { if (ev.y < getHeight() - 34 && onAudition) onAudition(); }
 
 // ================================================================ drag tile
 void DragTile::paint (juce::Graphics& g)
 {
-    auto r = getLocalBounds().toFloat().reduced (1);
+    auto r = getLocalBounds().toFloat().reduced (2);
     bool hot = kind == "full";
-    g.setColour (hot ? acc : panel); g.fillRoundedRectangle (r, 8);
-    g.setColour (hot ? acc : line); g.drawRoundedRectangle (r, 8, 1.5f);
+    if (hot || over) glow (g, r, hot ? acc : ice, 9);
+    if (hot) fillGrad (g, r, acc, accDeep, 9);
+    else { g.setColour (over ? panelHi : panel); g.fillRoundedRectangle (r, 9); }
+    g.setColour (hot ? juce::Colours::white.withAlpha (0.25f) : over ? ice : line); g.drawRoundedRectangle (r, 9, 1.2f);
+    // grip dots = draggable
+    g.setColour ((hot ? juce::Colours::white : ice).withAlpha (0.7f));
+    for (int i = 0; i < 3; ++i) for (int j = 0; j < 2; ++j) g.fillEllipse (r.getX() + 8 + (float) j * 4, r.getCentreY() - 5 + (float) i * 4, 2, 2);
     g.setColour (hot ? juce::Colours::white : cream); g.setFont (font (13));
-    g.drawText (text, getLocalBounds(), juce::Justification::centred);
+    g.drawText (text, r.withTrimmedLeft (14).withTrimmedBottom (12), juce::Justification::centred);
+    g.setColour (hot ? juce::Colours::white.withAlpha (0.8f) : mut); g.setFont (font (9.5f, false));
+    g.drawText ("drag or click", r.withTrimmedLeft (14).withTrimmedTop (20), juce::Justification::centred);
 }
 void DragTile::mouseDrag (const juce::MouseEvent& ev)
 {
@@ -203,6 +285,51 @@ void MiniKeys::mouseDown (const juce::MouseEvent& ev)
     if (onChange) onChange();
 }
 
+// ================================================================ guide
+GuideOverlay::GuideOverlay()
+{
+    okB.getProperties().set ("role", "primary");
+    addAndMakeVisible (okB);
+    okB.onClick = [this] { if (onClose) onClose(); };
+}
+void GuideOverlay::paint (juce::Graphics& g)
+{
+    g.fillAll (bgTop.withAlpha (0.82f));
+    auto card = getLocalBounds().toFloat().withSizeKeepingCentre (620, 470);
+    glow (g, card, ice, 16);
+    g.setGradientFill (juce::ColourGradient (panelHi, card.getX(), card.getY(), bgTop, card.getX(), card.getBottom(), false));
+    g.fillRoundedRectangle (card, 16);
+    g.setColour (ice.withAlpha (0.6f)); g.drawRoundedRectangle (card, 16, 1.5f);
+    g.setColour (cream); g.setFont (font (26));
+    g.drawText ("Make a beat idea in 4 steps", card.withHeight (70).reduced (30, 0), juce::Justification::centredLeft);
+    struct S { const char* t; const char* d; };
+    S steps[] = {
+        { "Pick a vibe", "Choose a style (Trap, Drill, Hip hop, R&B, Lo-fi, Gospel) and a key, or load an OutCold Starter Pack preset." },
+        { "Build the chords", "Press New chords until you like it. Click a card to hear it, Lock keepers, Swap the rest." },
+        { "Add the top line", "The melody comes in after the first loop. Try Hook mode, the countermelody, or Edit melody to draw your own." },
+        { "Drag it into Reason", "Drag a tile at the bottom onto a sequencer track, or click it to save the file. WAV gives you the audio." } };
+    float yy = card.getY() + 76;
+    for (int i = 0; i < 4; ++i)
+    {
+        auto dot = juce::Rectangle<float> (card.getX() + 30, yy + 2, 34, 34);
+        fillGrad (g, dot, ice, iceDeep, 17);
+        g.setColour (bgTop); g.setFont (font (17));
+        g.drawText (juce::String (i + 1), dot, juce::Justification::centred);
+        g.setColour (cream); g.setFont (font (16));
+        g.drawText (steps[i].t, juce::Rectangle<float> (dot.getRight() + 16, yy, card.getWidth() - 130, 20), juce::Justification::centredLeft);
+        g.setColour (mut); g.setFont (font (13, false));
+        g.drawFittedText (steps[i].d, juce::Rectangle<int> ((int) dot.getRight() + 16, (int) yy + 22, (int) card.getWidth() - 130, 36), juce::Justification::topLeft, 2);
+        yy += 72;
+    }
+    g.setColour (mut); g.setFont (font (12, false));
+    g.drawText ("Hover over anything for a tip. Press  ? Quick guide  to see this again.", juce::Rectangle<float> (card.getX() + 30, card.getBottom() - 92, card.getWidth() - 60, 18), juce::Justification::centredLeft);
+}
+void GuideOverlay::resized()
+{
+    auto card = getLocalBounds().withSizeKeepingCentre (620, 470);
+    okB.setBounds (card.getX() + 30, card.getBottom() - 64, 260, 40);
+}
+
 // ================================================================ editor
 juce::Label* ChordGenEditor::addLabel (juce::Component& parent, const juce::String& text, bool small)
 {
@@ -216,27 +343,6 @@ juce::Label* ChordGenEditor::addLabel (juce::Component& parent, const juce::Stri
 
 ChordGenEditor::ChordGenEditor (ChordGenProcessor& p) : AudioProcessorEditor (&p), proc (p)
 {
-    laf.setColour (juce::TextButton::buttonColourId, panel);
-    laf.setColour (juce::TextButton::buttonOnColourId, cream);
-    laf.setColour (juce::TextButton::textColourOffId, cream);
-    laf.setColour (juce::TextButton::textColourOnId, bg);
-    laf.setColour (juce::ComboBox::backgroundColourId, panel);
-    laf.setColour (juce::ComboBox::textColourId, cream);
-    laf.setColour (juce::ComboBox::outlineColourId, line);
-    laf.setColour (juce::ComboBox::arrowColourId, cream);
-    laf.setColour (juce::PopupMenu::backgroundColourId, panel);
-    laf.setColour (juce::PopupMenu::textColourId, cream);
-    laf.setColour (juce::PopupMenu::highlightedBackgroundColourId, ice);
-    laf.setColour (juce::PopupMenu::highlightedTextColourId, bg);
-    laf.setColour (juce::ToggleButton::textColourId, cream);
-    laf.setColour (juce::ToggleButton::tickColourId, acc);
-    laf.setColour (juce::ToggleButton::tickDisabledColourId, mut);
-    laf.setColour (juce::Slider::thumbColourId, acc);
-    laf.setColour (juce::Slider::trackColourId, ice);
-    laf.setColour (juce::Slider::backgroundColourId, line);
-    laf.setColour (juce::Slider::textBoxTextColourId, cream);
-    laf.setColour (juce::Slider::textBoxOutlineColourId, line);
-    laf.setColour (juce::Label::textColourId, cream);
     setLookAndFeel (&laf);
     auto& e = proc.engine;
 
@@ -267,8 +373,8 @@ ChordGenEditor::ChordGenEditor (ChordGenProcessor& p) : AudioProcessorEditor (&p
 
     // ---- transport
     for (auto* b : { &playB, &chordsB, &melodyB, &undoB }) addAndMakeVisible (*b);
-    playB.setColour (juce::TextButton::buttonColourId, acc);
-    playB.setColour (juce::TextButton::textColourOffId, juce::Colours::white);
+    playB.getProperties().set ("role", "hot"); playB.getProperties().set ("icon", "play");
+    chordsB.getProperties().set ("role", "primary");
     playB.onClick = [this] { proc.preview.store (! proc.preview.load()); refresh(); };
     chordsB.onClick = [this] { proc.engine.pushUndo(); proc.engine.genChords(); proc.engine.genMelody(); changed(); };
     melodyB.onClick = [this] { proc.engine.pushUndo(); proc.engine.genMelody(); changed(); };
@@ -523,6 +629,67 @@ ChordGenEditor::ChordGenEditor (ChordGenProcessor& p) : AudioProcessorEditor (&p
                                    "and press Play song to hear them in order. The Song tile exports the whole arrangement as MIDI.");
     shelp->setJustificationType (juce::Justification::topLeft); shelp->setFont (font (12.5f, false));
 
+    // ---- help and tooltips
+    addAndMakeVisible (helpB);
+    helpB.onClick = [this] { guide.setVisible (true); guide.toFront (true); };
+    addChildComponent (guide);
+    guide.onClose = [this] { guide.setVisible (false); homeFolder().createDirectory(); homeFolder().getChildFile (".guide-seen").replaceWithText ("1"); };
+    if (! homeFolder().getChildFile (".guide-seen").existsAsFile()) guide.setVisible (true);
+
+    auto tip = [] (juce::SettableTooltipClient& c, const char* t) { c.setTooltip (t); };
+    tip (*secBs[0], "Verse: its own chords and melody. Switch sections to build a whole song.");
+    tip (*secBs[1], "Hook: its own chords and melody, usually the catchiest part.");
+    tip (*secBs[2], "Bridge: a change-up section with its own chords and melody.");
+    tip (songB, "Loop the section you're on, or play the whole arrangement in order.");
+    tip (arrBox, "The order sections play in Song mode. V = verse, H = hook, B = bridge.");
+    tip (editB, "Draw your own melody in the piano roll: click to add, drag to move or lengthen, click a note to delete.");
+    tip (playB, "Preview without starting Reason. When Reason plays, the plugin follows it automatically.");
+    tip (chordsB, "A new chord progression for this section. Locked chords stay put.");
+    tip (melodyB, "A new top line over the same chords.");
+    tip (undoB, "Step back. Works for chords, melody edits, presets and more.");
+    tip (volS, "Plugin volume.");
+    tip (helpB, "Show the 4-step quick guide.");
+    tip (packBox, "Ready-made OutCold presets. Each one sets the style, sounds and groove, and writes fresh chords.");
+    tip (keyBox, "The song's key. The melody moves with it.");
+    tip (barsBox, "How long this section is.");
+    tip (moodS, "Slide left for darker chords, right for brighter ones. Let go to hear new chords.");
+    tip (borrowT, "Sneaks in a chord from the parallel key for extra colour. Marked 'borrowed' on the card.");
+    tip (voicingBox, "Smooth keeps the chords close together so they glide. Inversions change which note is on the bottom.");
+    tip (spreadBox, "Close = tight cluster. Open and Wide spread the notes out for a bigger sound.");
+    tip (bpmS, "Preview tempo and the tempo written into MIDI files. In Reason the plugin uses Reason's tempo.");
+    tip (chordSndBox, "The sound of the chords.");
+    tip (arpBox, "Play the chords as block chords or as a rolling arpeggio.");
+    tip (rateBox, "How fast the arpeggio moves.");
+    tip (melSndBox, "The sound of the melody.");
+    tip (ctrSndBox, "The sound of the countermelody.");
+    tip (drumsT, "Turn the drums and bass on or off.");
+    tip (grooveBox, "Drum pattern. The bass follows the kick.");
+    tip (slideT, "The 808 glides from one note to the next, like drill and trap 808s.");
+    tip (humanS, "Loosens the timing and how hard notes hit, so it feels played instead of programmed. Also applies to the exported MIDI.");
+    tip (melT, "Turn the top line on or off.");
+    tip (entryBox, "Let the chords play once on their own before the melody comes in, or start together.");
+    tip (*modeBs[0], "A flowing 4-bar melody that resolves at the end.");
+    tip (*modeBs[1], "A short catchy 2-bar idea that repeats, with a new ending every other time.");
+    tip (counterT, "A second, lower line that answers the melody when it rests.");
+    tip (clearKeysB, "Clear the keys you clicked.");
+    tip (hearB, "Play the notes you picked.");
+    tip (putB, "Replace the selected bar with this chord (it gets locked).");
+    tip (ideasBox, "Ideas you've saved. Every project can open them.");
+    tip (saveIdeaB, "Save everything: all three sections, sounds and settings.");
+    tip (loadIdeaB, "Load the idea picked above. Undo brings back what you had.");
+    tip (delIdeaB, "Moves the idea to the Trash.");
+    tip (exportPresetB, "Save an .ocpreset file you can send to other producers.");
+    tip (importPresetB, "Open an .ocpreset file someone sent you.");
+    const char* tabTips[] = { "Style, key, chord colour, mood and voicing", "Sounds, arpeggio, drums, 808 slides and humanize",
+                              "Melody type, density, entry and countermelody", "Chord detector", "Saved ideas and presets" };
+    for (int i = 0; i < 5; ++i) tabBs[i]->setTooltip (tabTips[i]);
+    for (int i = 0; i < 6; ++i) styleBs[i]->setTooltip (oc::styles()[(size_t) i].tag);
+    for (auto* c : cards) c->setTooltip ("Click to hear this chord and select its bar.");
+    const char* tileTips[] = { "Chords of this section as MIDI.", "The bass line as MIDI (follows the kick).", "The melody as MIDI.",
+                               "The countermelody as MIDI.", "Chords, bass and melody of this section, with the chords-only intro.",
+                               "The whole arrangement (all sections in order) as MIDI.", "The sound of the plugin rendered to a WAV file." };
+    for (int i = 0; i < tiles.size(); ++i) tiles[i]->setTooltip (juce::String (tileTips[i]) + " Drag it into Reason, or click to save it.");
+
     status ("Drag a tile into Reason's sequencer, or click it to save the file.");
     refreshIdeas();
     setSize (1120, 760);
@@ -535,28 +702,71 @@ ChordGenEditor::~ChordGenEditor() { setLookAndFeel (nullptr); }
 
 void ChordGenEditor::paint (juce::Graphics& g)
 {
-    g.fillAll (bg);
+    auto R = getLocalBounds().toFloat();
+    g.setGradientFill (juce::ColourGradient (bgTop, 0, 0, bgBottom, 0, R.getHeight(), false));
+    g.fillAll();
+    // header band with frost
+    g.setGradientFill (juce::ColourGradient (panel.withAlpha (0.9f), 0, 0, bgTop, 0, 84, false));
+    g.fillRect (0.0f, 0.0f, R.getWidth(), 84.0f);
+    juce::Random snow (7);
+    for (int i = 0; i < 70; ++i)
+    {
+        float x = snow.nextFloat() * R.getWidth(), y = snow.nextFloat() * 80, sz = 1.0f + snow.nextFloat() * 1.6f;
+        g.setColour (cream.withAlpha (0.08f + snow.nextFloat() * 0.18f)); g.fillEllipse (x, y, sz, sz);
+    }
+    g.setGradientFill (juce::ColourGradient (ice.withAlpha (0.0f), 0, 84, ice.withAlpha (0.6f), R.getWidth() * 0.5f, 84, true));
+    g.fillRect (0.0f, 83.0f, R.getWidth(), 1.5f);
+
     if (logo.isValid())
     {
+        auto lr = juce::Rectangle<float> (16, 10, 64, 64);
+        g.setColour (ice.withAlpha (0.18f)); g.fillEllipse (lr.expanded (6));
+        g.setColour (ice.withAlpha (0.6f)); g.drawEllipse (lr.expanded (2), 1.5f);
         juce::Graphics::ScopedSaveState ss (g);
-        juce::Path circle; circle.addEllipse (16, 8, 64, 64);
+        juce::Path circle; circle.addEllipse (lr);
         g.reduceClipRegion (circle);
-        g.drawImageWithin (logo, 16, 8, 64, 64, juce::RectanglePlacement::centred);
+        g.drawImageWithin (logo, 16, 10, 64, 64, juce::RectanglePlacement::centred);
     }
-    g.setColour (cream); g.setFont (font (26));
-    g.drawText ("OUTCOLD CHORD GENERATOR", 92, 14, 520, 30, juce::Justification::centredLeft);
-    g.setColour (mut); g.setFont (font (13, false));
-    g.drawText ("Pick a style, build the chords, let the top line come in, drag the MIDI into Reason.", 92, 44, 600, 20, juce::Justification::centredLeft);
-    g.setColour (line); g.fillRect (0, 80, getWidth(), 1);
+    g.setFont (font (25));
+    float tw = g.getCurrentFont().getStringWidthFloat ("OUTCOLD ");
+    g.setGradientFill (juce::ColourGradient (ice, 94, 0, cream, 94 + tw, 0, false));
+    g.drawText ("OUTCOLD", 94, 12, (int) tw + 4, 30, juce::Justification::centredLeft);
+    g.setColour (cream);
+    g.drawText ("CHORD GENERATOR", 94 + (int) tw, 12, 400, 30, juce::Justification::centredLeft);
+
+    // numbered steps
+    const char* steps[] = { "Pick a vibe", "Build chords", "Add the top line", "Drag into Reason" };
+    float x = 94;
+    g.setFont (font (12));
+    for (int i = 0; i < 4; ++i)
+    {
+        float w = g.getCurrentFont().getStringWidthFloat (steps[i]) + 36;
+        auto pill = juce::Rectangle<float> (x, 48, w, 24);
+        g.setColour (panel); g.fillRoundedRectangle (pill, 12);
+        g.setColour (line); g.drawRoundedRectangle (pill, 12, 1);
+        auto dot = juce::Rectangle<float> (x + 3, 51, 18, 18);
+        fillGrad (g, dot, ice, iceDeep, 9);
+        g.setColour (bgTop); g.drawText (juce::String (i + 1), dot, juce::Justification::centred);
+        g.setColour (cream); g.drawText (steps[i], pill.withTrimmedLeft (26), juce::Justification::centredLeft);
+        x += w + 6;
+        if (i < 3) { g.setColour (ice.withAlpha (0.6f)); juce::Path a; a.addTriangle (x - 3, 57, x - 3, 63, x + 1, 60); g.fillPath (a); x += 8; }
+    }
     g.setColour (mut); g.setFont (font (12));
-    g.drawText ("Volume", 880, 16, 60, 20, juce::Justification::centredRight);
-    g.setColour (line); g.drawRoundedRectangle (756.5f, 130.5f, 347, 572, 10, 1.5f);
+    g.drawText ("Volume", 742, 16, 56, 22, juce::Justification::centredRight);
+
+    // right panel
+    auto rp = juce::Rectangle<float> (756.5f, 130.5f, 347, 572);
+    g.setGradientFill (juce::ColourGradient (panel.withAlpha (0.7f), 0, rp.getY(), bgTop.withAlpha (0.4f), 0, rp.getBottom(), false));
+    g.fillRoundedRectangle (rp, 12);
+    g.setColour (line); g.drawRoundedRectangle (rp, 12, 1.2f);
 }
 
 void ChordGenEditor::resized()
 {
-    volS.setBounds (946, 14, 158, 24);
-    hostL.setBounds (700, 44, 404, 20);
+    volS.setBounds (802, 16, 150, 22);
+    helpB.setBounds (968, 12, 136, 30);
+    hostL.setBounds (740, 52, 364, 20);
+    guide.setBounds (getLocalBounds());
 
     // left column
     int x = 16;
@@ -575,7 +785,7 @@ void ChordGenEditor::resized()
     for (int i = 0; i < 8; ++i)
     {
         cards[i]->setVisible (i < nb);
-        cards[i]->setBounds (16 + (i % 4) * (cw + 10), 472 + (i / 4) * 108, cw, 100);
+        cards[i]->setBounds (16 + (i % 4) * (cw + 10), 472 + (i / 4) * 108, cw, nb > 4 ? 100 : 208);
     }
     int tw = (720 - 6 * 8) / 7;
     for (int i = 0; i < tiles.size(); ++i) tiles[i]->setBounds (16 + i * (tw + 8), 694, tw, 42);
@@ -722,6 +932,7 @@ void ChordGenEditor::refresh()
 
     undoB.setEnabled (e.canUndo());
     playB.setButtonText (proc.preview.load() ? "Stop" : "Play");
+    playB.getProperties().set ("icon", proc.preview.load() ? "stop" : "play");
     putB.setButtonText ("Put in selected bar (" + juce::String (selBar + 1) + ")");
 
     auto nm = e.names();
@@ -735,7 +946,7 @@ void ChordGenEditor::refresh()
             juce::StringArray notes;
             for (int n : e.voice (ch)) notes.add (u8 (nm[(size_t) (n % 12)]));
             c->sub = e.roman (ch) + (ch.borrowed ? juce::String (" borrowed") : juce::String()) + u8 (" \xc2\xb7 ") + notes.joinIntoString (" ");
-            c->locked = ch.lock; c->selected = i == selBar;
+            c->locked = ch.lock; c->selected = i == selBar; c->notes = e.voice (ch);
             c->lockB.setButtonText (ch.lock ? "Locked" : "Lock");
             c->lockB.setColour (juce::TextButton::textColourOffId, ch.lock ? acc : cream);
         }

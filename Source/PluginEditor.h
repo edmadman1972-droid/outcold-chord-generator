@@ -3,11 +3,7 @@
 #include "PluginProcessor.h"
 #include <set>
 
-namespace ocui
-{
-const juce::Colour bg { 0xff141b27 }, panel { 0xff1c2635 }, line { 0xff2b3747 }, cream { 0xffefe3c8 },
-                   ice { 0xff8fc1dc }, acc { 0xffff5a3c }, mut { 0xff9aa8b6 };
-}
+#include "Look.h"
 
 class ChordGenEditor;
 
@@ -26,11 +22,12 @@ private:
     int lo = 48, hi = 84, tot = 64; float top = 26, rh = 6, sx = 8;
     bool frozen = false, creating = false, moved = false;
     int dragIdx = -1, downStep = 0, downN = 0, origT = 0, origN = 0;
-    int stepAt (float x) const { return juce::jlimit (0, tot - 1, (int) (x / sx)); }
+    static constexpr float gx = 30; // note-name gutter
+    int stepAt (float x) const { return juce::jlimit (0, tot - 1, (int) ((x - gx) / sx)); }
     int noteAt (float y) const { return juce::jlimit (lo, hi, hi - (int) std::floor ((y - top) / rh)); }
 };
 
-class ChordCard : public juce::Component
+class ChordCard : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     ChordCard();
@@ -38,11 +35,12 @@ public:
     void resized() override;
     void mouseDown (const juce::MouseEvent&) override;
     juce::String name, sub; bool active = false, locked = false, selected = false;
+    std::vector<int> notes;
     juce::TextButton lockB { "Lock" }, swapB { "Swap" };
     std::function<void()> onAudition;
 };
 
-class DragTile : public juce::Component
+class DragTile : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     DragTile (const juce::String& label, const juce::String& k) : text (label), kind (k) {}
@@ -51,7 +49,9 @@ public:
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
     std::function<juce::File (const juce::String&, bool)> makeFile;  // (kind, forDrag) -> written file
-    juce::String text, kind; bool dragging = false;
+    juce::String text, kind; bool dragging = false, over = false;
+    void mouseEnter (const juce::MouseEvent&) override { over = true; repaint(); }
+    void mouseExit (const juce::MouseEvent&) override { over = false; repaint(); }
 };
 
 // Two-octave keyboard for the chord detector.
@@ -66,6 +66,18 @@ public:
 private:
     int noteAt (juce::Point<float>) const;
     juce::Rectangle<float> keyRect (int note) const;
+};
+
+// First-run quick guide
+class GuideOverlay : public juce::Component
+{
+public:
+    GuideOverlay();
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void mouseDown (const juce::MouseEvent&) override { if (onClose) onClose(); }
+    juce::TextButton okB { "Got it - let's make a beat" };
+    std::function<void()> onClose;
 };
 
 class ChordGenEditor : public juce::AudioProcessorEditor, private juce::Timer
@@ -94,7 +106,10 @@ private:
     juce::File writeExport (const juce::String& kind, bool forDrag);
     juce::Label* addLabel (juce::Component& parent, const juce::String& text, bool small = true);
 
-    juce::LookAndFeel_V4 laf;
+    ocui::Look laf;
+    juce::TooltipWindow tips { this, 500 };
+    juce::TextButton helpB { "? Quick guide" };
+    GuideOverlay guide;
     juce::Image logo;
     RollView roll { *this };
 
