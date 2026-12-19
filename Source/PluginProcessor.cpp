@@ -38,46 +38,27 @@ void ChordGenProcessor::rebuild()
 
 void ChordGenProcessor::audition (int i)
 {
-    if (i < 0 || i >= (int) engine.chords.size()) return;
-    const auto& c = engine.chords[(size_t) i];
-    auto v = engine.voice (c);
-    int b = engine.bassNote (c);
-    const juce::SpinLock::ScopedLockType sl (lock);
-    for (int n : v) audQ.push_back ({ n, false });
-    audQ.push_back ({ b, true });
+    auto& cs = engine.chords();
+    if (i < 0 || i >= (int) cs.size()) return;
+    auditionNotes (engine.voice (cs[(size_t) i]), engine.bassNote (cs[(size_t) i]));
 }
 
-void ChordGenProcessor::schedule (const oc::Pattern& P, double start, double end, double sps)
+void ChordGenProcessor::auditionNotes (const std::vector<int>& notes, int bass)
 {
-    const int tot = P.total;
-    if (tot <= 0) return;
-    for (long k = (long) std::floor (start) - 1; k <= (long) std::ceil (end); ++k)
+    const juce::SpinLock::ScopedLockType sl (lock);
+    for (int n : notes) audQ.push_back ({ n, false });
+    if (bass >= 0) audQ.push_back ({ bass, true });
+}
+
+std::vector<int> ChordGenProcessor::heldNotes() const
+{
+    std::vector<int> out;
+    for (int w = 0; w < 2; ++w)
     {
-        if (k < 0) continue;
-        int ls = (int) (k % tot), ib = ls % 16;
-        double t = (double) k + ((ib & 1) ? P.swing : 0.0);
-        if (t < start || t >= end) continue;
-        int off = (int) ((t - start) / sps);
-        int loop = (int) (k / tot);
-        playLoop.store (loop);
-        for (auto& e : P.byStep[(size_t) ls])
-        {
-            long dur = (long) (e.len / sps);
-            switch (e.part)
-            {
-                case 0: synth.trigger (P.b808 ? oc::VT::Pad808 : oc::VT::Pad, e.note, e.vel, off, (long) (dur * 0.97)); break;
-                case 1: if (P.drums) synth.trigger (P.b808 ? oc::VT::B808 : oc::VT::BTri, e.note, 1.0f, off, dur); break;
-                case 2:
-                    if (P.melOn && ! (P.entry && loop == 0))
-                        synth.trigger (P.bell ? oc::VT::Bell : oc::VT::Keys, e.note, e.vel, off, (long) (dur * 0.95));
-                    break;
-                case 3: if (P.drums) synth.trigger (oc::VT::Kick, 0, 1, off, 1); break;
-                case 4: if (P.drums) synth.trigger (oc::VT::Snare, 0, 1, off, 1); break;
-                case 5: if (P.drums) synth.trigger (oc::VT::Hat, 0, 1, off, 1); break;
-                default: break;
-            }
-        }
+        auto bits = held[w].load();
+        for (int b = 0; b < 64; ++b) if (bits & (juce::uint64 (1) << b)) out.push_back (w * 64 + b);
     }
+    return out;
 }
 
 void ChordGenProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
@@ -94,21 +75,32 @@ void ChordGenProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
             if (! audQ.empty() && cur)
             {
                 long d = (long) (sr * 1.3);
-                float vol = 0.2f / std::sqrt ((float) std::max<size_t> (1, audQ.size() - 1));
+                size_t chordNotes = 0;
+                for (auto& a : audQ) if (! a.bass) ++chordNotes;
+                float vol = 0.2f / std::sqrt ((float) std::max<size_t> (1, chordNotes));
                 for (auto& a : audQ)
-                    synth.trigger (a.bass ? (cur->b808 ? oc::VT::B808 : oc::VT::BTri) : (cur->b808 ? oc::VT::Pad808 : oc::VT::Pad),
-                                   a.note, a.bass ? 1.0f : vol, 0, d);
+                {
+                    if (a.bass) synth.trigger (cur->b808 ? oc::VT::B808 : oc::VT::BTri, a.note, 1.0f, 0, d);
+                    else synth.trigger (oc::chordVT (cur->chordSnd), a.note, vol, 0, d);
+                }
                 audQ.clear();
             }
         }
     }
 
-    // Incoming MIDI notes play the chord sound, so you can jam on a keyboard too.
+    // Incoming MIDI: notes play the chord sound and feed the chord detector.
     for (const auto meta : midi)
     {
         auto m = meta.getMessage();
-        if (m.isNoteOn() && cur)
-            synth.trigger (cur->b808 ? oc::VT::Pad808 : oc::VT::Pad, m.getNoteNumber(), 0.12f * m.getFloatVelocity(), meta.samplePosition, (long) (sr * 0.8));
+        int nn = m.getNoteNumber();
+        auto bit = juce::uint64 (1) << (nn % 64);
+        if (m.isNoteOn())
+        {
+            held[nn / 64].fetch_or (bit);
+            if (cur) synth.trigger (oc::chordVT (cur->chordSnd), nn, 0.12f * m.getFloatVelocity(), meta.samplePosition, (long) (sr * 0.8));
+        }
+        else if (m.isNoteOff()) held[nn / 64].fetch_and (~bit);
+        else if (m.isAllNotesOff() || m.isAllSoundOff()) { held[0] = 0; held[1] = 0; }
     }
     midi.clear();
 
@@ -133,12 +125,17 @@ void ChordGenProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     }
     wasPreview = preview.load() && ! host;
 
-    if (run && cur) { schedule (*cur, start, start + n * sps, sps); playStep.store (start); }
+    if (run && cur)
+    {
+        player.schedule (synth, *cur, start, start + n * sps, sps, sr);
+        playLoop.store (player.lastLoop);
+        playStep.store (start);
+    }
     else playStep.store (-1.0);
     if (wasRunning && ! run) synth.allOff();
     wasRunning = run;
 
-    synth.render (buffer, n, params.getRawParameterValue ("volume")->load());
+    synth.render (buffer, 0, n, params.getRawParameterValue ("volume")->load());
 }
 
 void ChordGenProcessor::getStateInformation (juce::MemoryBlock& destData)

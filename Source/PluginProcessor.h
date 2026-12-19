@@ -44,6 +44,9 @@ public:
     std::atomic<bool> preview { false };
     std::atomic<bool> hostPlaying { false };
     std::atomic<int> stateVersion { 0 };
+    std::atomic<juce::uint64> held[2] { { 0 }, { 0 } }; // MIDI notes held on a keyboard (for the chord detector)
+    std::vector<int> heldNotes() const;
+    void auditionNotes (const std::vector<int>& notes, int bass);
 
 private:
     juce::SpinLock lock;
@@ -55,7 +58,7 @@ private:
     double sr = 44100, previewPos = 0;
     bool wasPreview = false, wasRunning = false;
 
-    void schedule (const oc::Pattern& P, double start, double end, double sps);
+    oc::Player player;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ChordGenProcessor)
 };
