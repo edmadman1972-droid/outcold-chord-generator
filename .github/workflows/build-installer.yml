@@ -1,0 +1,40 @@
+# Builds OutCold Chord Generator on a GitHub Mac and publishes a double-click installer.
+# Download it from the "Latest build" release on the repo's Releases page,
+# or from the run's "Artifacts" section on the Actions tab.
+name: Build installer
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build plugin (Apple Silicon + Intel)
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release -j 4
+
+      - name: Make installer
+        run: bash make_installer.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OutCold-Chord-Generator-Installer
+          path: dist/*.pkg
+
+      - name: Update the "Latest build" release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest dist/*.pkg \
+            --title "Latest build" \
+            --notes "Double-click the .pkg to install OutCold Chord Generator (VST3 for Reason, AU for Logic and GarageBand). Built from ${GITHUB_SHA::7}."
