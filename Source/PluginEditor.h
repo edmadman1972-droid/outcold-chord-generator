@@ -108,6 +108,8 @@ private:
 
     ocui::Look laf;
     juce::TooltipWindow tips { this, 500 };
+    juce::TextButton linkB { "LINK" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> linkA;
     juce::TextButton helpB { "? Quick guide" };
     GuideOverlay guide;
     juce::Image logo;

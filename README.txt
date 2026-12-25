@@ -91,3 +91,10 @@ FILES
   Music/OutCold Chord Generator/          saved MIDI and WAV files
   Music/OutCold Chord Generator/Ideas/    saved ideas
   Music/OutCold Chord Generator/Presets/  exported presets
+
+LINK
+----
+LINK (on by default) shares the song's key between OutCold Chord Generator 1.4, OutCold 808 Knock and
+Outcold Hi-Hat Machine 2.0. Change the key in one and the others follow. When a song loads, the Chord
+Generator leads. 808 Knock's 808 follows the Chord Generator's chords, and dips when the Hi-Hat
+Machine's kick hits. Turn LINK off if you have two songs open at once.

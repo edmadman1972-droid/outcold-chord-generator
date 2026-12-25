@@ -638,6 +638,9 @@ ChordGenEditor::ChordGenEditor (ChordGenProcessor& p) : AudioProcessorEditor (&p
     shelp->setJustificationType (juce::Justification::topLeft); shelp->setFont (font (12.5f, false));
 
     // ---- help and tooltips
+    linkB.setClickingTogglesState (true);
+    addAndMakeVisible (linkB);
+    linkA = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.params, "link", linkB);
     addAndMakeVisible (helpB);
     helpB.onClick = [this] { guide.setVisible (true); guide.toFront (true); };
     addChildComponent (guide);
@@ -656,6 +659,7 @@ ChordGenEditor::ChordGenEditor (ChordGenProcessor& p) : AudioProcessorEditor (&p
     tip (melodyB, "A new top line over the same chords.");
     tip (undoB, "Step back. Works for chords, melody edits, presets and more.");
     tip (volS, "Plugin volume.");
+    tip (linkB, "Shares this key and these chords with your 808 Knock and Hi-Hat Machine. Change the key in any of them and the rest follow.");
     tip (helpB, "Show the 4-step quick guide.");
     tip (packBox, "Ready-made OutCold presets. Each one sets the style, sounds and groove, and writes fresh chords.");
     tip (keyBox, "The song's key. The melody moves with it.");
@@ -776,7 +780,8 @@ void ChordGenEditor::resized()
 {
     volS.setBounds (802, 16, 150, 22);
     helpB.setBounds (968, 12, 136, 30);
-    hostL.setBounds (740, 52, 364, 20);
+    linkB.setBounds (742, 48, 64, 26);
+    hostL.setBounds (812, 52, 292, 20);
     guide.setBounds (getLocalBounds());
 
     // left column

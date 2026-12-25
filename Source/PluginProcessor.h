@@ -2,12 +2,13 @@
 #include <JuceHeader.h>
 #include "Core.h"
 #include "Synth.h"
+#include "OutColdLink.h"
 
-class ChordGenProcessor : public juce::AudioProcessor
+class ChordGenProcessor : public juce::AudioProcessor, private juce::Timer
 {
 public:
     ChordGenProcessor();
-    ~ChordGenProcessor() override = default;
+    ~ChordGenProcessor() override { stopTimer(); }
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -48,7 +49,11 @@ public:
     std::vector<int> heldNotes() const;
     void auditionNotes (const std::vector<int>& notes, int bass);
 
+    // LINK: shares the key and chords with 808 Knock and the Hi-Hat Machine
+    outcoldlink::Link link { outcoldlink::Chords };
+
 private:
+    void timerCallback() override;
     juce::SpinLock lock;
     std::shared_ptr<oc::Pattern> pending, cur;
     struct Aud { int note; bool bass; };

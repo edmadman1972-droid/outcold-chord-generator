@@ -6,6 +6,7 @@ static juce::AudioProcessorValueTreeState::ParameterLayout makeLayout()
     juce::AudioProcessorValueTreeState::ParameterLayout l;
     l.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "volume", 1 }, "Volume",
                                                         juce::NormalisableRange<float> (0.0f, 1.5f), 0.9f));
+    l.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "link", 1 }, "Link OutCold Plugins", true));
     return l;
 }
 
@@ -15,6 +16,19 @@ ChordGenProcessor::ChordGenProcessor()
 {
     audQ.reserve (32);
     rebuild();
+    startTimerHz (10);
+}
+
+void ChordGenProcessor::timerCallback()
+{
+    const bool on = params.getRawParameterValue ("link")->load() > 0.5f;
+    const auto news = link.tick (on, engine.key, engine.st().minor ? 1 : 0);
+    if (news.key >= 0) { engine.setKey (news.key); rebuild(); ++stateVersion; } // major or minor comes from the style, so it stays
+    if (! on) return;
+    std::vector<outcoldlink::ChordRoot> c;
+    for (auto& ch : engine.S().chords)
+        c.push_back ({ oc::mod12 (ch.r), ch.f == "m" ? outcoldlink::MinorChord : ch.f[0] == 'o' ? outcoldlink::DimChord : outcoldlink::MajorChord });
+    link.setChords (c);
 }
 
 bool ChordGenProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -152,6 +166,7 @@ void ChordGenProcessor::setStateInformation (const void* data, int sizeInBytes)
     if (xml == nullptr) return;
     if (xml->hasTagName (params.state.getType())) params.replaceState (juce::ValueTree::fromXml (*xml));
     engine.fromJSON (xml->getStringAttribute ("engine"));
+    link.songLoaded();
     rebuild();
     ++stateVersion;
 }
